@@ -111,6 +111,7 @@ const REQUIRED_ROLES: Record<string, UserRole[]> = {
   'GET tickets/count': ADMIN_ONLY,
   'GET loyalty/transactions/count': ADMIN_ONLY,
   'PATCH tickets/:id/scan': [UserRole.GATE, UserRole.ADMIN, UserRole.SUPER_ADMIN],
+  'POST tickets/scan-by-code': [UserRole.GATE, UserRole.ADMIN, UserRole.SUPER_ADMIN],
 };
 
 /**
@@ -118,7 +119,12 @@ const REQUIRED_ROLES: Record<string, UserRole[]> = {
  * public ones. The role is closed by default (GateLockoutInterceptor); a route
  * opens only through @GateAllowed or by naming UserRole.GATE in @Roles.
  */
-const GATE_ROUTES = ['PATCH tickets/:id/scan', 'POST auth/logout', 'POST auth/change-password'];
+const GATE_ROUTES = [
+  'PATCH tickets/:id/scan',
+  'POST tickets/scan-by-code',
+  'POST auth/logout',
+  'POST auth/change-password',
+];
 
 interface RouteInfo {
   key: string;

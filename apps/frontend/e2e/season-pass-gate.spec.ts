@@ -236,7 +236,7 @@ const SCAN_DETAILS = {
  */
 async function checkByHand(gate: Page, token: string): Promise<void> {
   await gate.getByRole('button', { name: 'Kézi bevitel' }).click();
-  await gate.getByLabel('QR token').fill(token);
+  await gate.getByLabel('Jegy kódja').fill(token);
   await gate.getByRole('button', { name: 'Ellenőrzés' }).click();
 }
 
@@ -385,7 +385,7 @@ test.describe('Season pass → QR → gate', () => {
 
       // The same QR shown a second time is refused as already used - amber,
       // still naming the person so the steward can send them to the desk.
-      await gate.getByLabel('QR token').fill(token);
+      await gate.getByLabel('Jegy kódja').fill(token);
       await gate.getByRole('button', { name: 'Ellenőrzés' }).click();
       await expect(gate.getByTestId('verdict-title')).toHaveText('MÁR FELHASZNÁLVA');
       await expect(gate.getByTestId('verdict-used')).toBeVisible();
@@ -400,6 +400,6 @@ test.describe('Season pass → QR → gate', () => {
     await mockSession(page, AUTH_RESPONSE);
     await page.goto('/gate');
     await expect(page).toHaveURL('/');
-    await expect(page.getByLabel('QR token')).toHaveCount(0);
+    await expect(page.getByLabel('Jegy kódja')).toHaveCount(0);
   });
 });

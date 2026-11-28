@@ -13,7 +13,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { catchError, of, timeout } from 'rxjs';
+import { Observable, catchError, of, timeout } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { TicketScanResponse } from '../../core/models/ticket.models';
 import { MatchResource, MatchesService } from '../../core/services/matches.service';
@@ -32,6 +32,12 @@ import {
 import { GATES, gateLabel } from '../../shared/utils/gate';
 import { gateNote, gateText } from './gate-verdict';
 import { extractTicketId } from './ticket-token';
+
+/** The short code under a ticket's QR: 8 hex digits, `68E4-04A1` (dash optional, any case). */
+const SHORT_CODE = /^([0-9a-f]{4})[\s-]?([0-9a-f]{4})$/i;
+
+/** What was entered or scanned, kept so "Újra" can run the very same check again. */
+type Entry = { kind: 'token'; token: string } | { kind: 'code'; matchId: string; code: string };
 
 type Mode = 'scan' | 'manual';
 type CameraState = 'starting' | 'on' | CameraFailure;
@@ -148,12 +154,12 @@ const CAMERA_MESSAGES: Record<CameraFailure, string> = {
           <section class="manual">
             <h1 class="manual__title">Kézi bevitel</h1>
             <p class="manual__help" id="manual-help">
-              Illeszd be vagy írd be a teljes QR-token szöveget. A rövid azonosító nem váltható be.
+              Írd be a jegy alatti rövid kódot. A teljes QR-token szövege is megfelel.
             </p>
             <textarea
               #field
               class="manual__field"
-              aria-label="QR token"
+              aria-label="Jegy kódja"
               aria-describedby="manual-help"
               rows="6"
               spellcheck="false"
@@ -827,7 +833,7 @@ export class GatePageComponent {
   private session: CameraSession | null = null;
   private cameraGeneration = 0;
   private readonly guard = new RepeatGuard();
-  private lastToken: string | null = null;
+  private lastEntry: Entry | null = null;
   private pressTimer: ReturnType<typeof setTimeout> | undefined;
   private primed = false;
 
@@ -903,7 +909,7 @@ export class GatePageComponent {
 
   private onFrame(code: string | null): void {
     const fresh = this.guard.frame(code);
-    if (fresh) this.submit(fresh);
+    if (fresh) this.submit({ kind: 'token', token: fresh });
   }
 
   // ───── Modes ─────
@@ -933,14 +939,29 @@ export class GatePageComponent {
   }
 
   protected checkManual(): void {
-    const token = this.tokenInput().trim();
-    if (!token) return;
-    if (!extractTicketId(token)) {
-      // Typed or pasted by hand: point at the mistake instead of a full-screen refusal.
-      this.manualError.set('Ez nem érvényes QR-token. Ellenőrizd, hogy a teljes szöveget illesztetted be.');
+    const text = this.tokenInput().trim();
+    if (!text) return;
+    const short = SHORT_CODE.exec(text);
+    if (short) {
+      // The code is looked up among the tickets of the match this gate is working.
+      const matchId = this.match()?.id;
+      if (!matchId) {
+        this.manualError.set(
+          'A rövid kódhoz tudni kell, melyik mérkőzés beléptetése folyik, és ma nincs ilyen. Olvasd be a QR-kódot.',
+        );
+        return;
+      }
+      this.submit({ kind: 'code', matchId, code: `${short[1]}-${short[2]}`.toUpperCase() });
       return;
     }
-    this.submit(token);
+    if (!extractTicketId(text)) {
+      // Typed or pasted by hand: point at the mistake instead of a full-screen refusal.
+      this.manualError.set(
+        'Ez nem érvényes kód. A jegy alatti rövid kód 8 karakter (pl. 68E4-04A1); vagy illeszd be a teljes QR-token szöveget.',
+      );
+      return;
+    }
+    this.submit({ kind: 'token', token: text });
   }
 
   /** Any touch primes audio, so the first verdict can make a sound. */
@@ -953,9 +974,9 @@ export class GatePageComponent {
 
   // ───── Checking a ticket ─────
 
-  private submit(token: string): void {
+  private submit(entry: Entry): void {
     if (this.checking() || this.verdict()) return;
-    this.lastToken = token;
+    this.lastEntry = entry;
 
     // No offline mode: without the server there is no way to know whether the
     // ticket was already used at another gate, so nobody is admitted.
@@ -963,15 +984,20 @@ export class GatePageComponent {
       this.show(verdictFromFailure(0));
       return;
     }
-    const ticketId = extractTicketId(token);
-    if (!ticketId) {
-      this.show(verdictNotATicket());
-      return;
+    let request$: Observable<TicketScanResponse>;
+    if (entry.kind === 'code') {
+      request$ = this.tickets.scanByCode(entry.matchId, entry.code);
+    } else {
+      const ticketId = extractTicketId(entry.token);
+      if (!ticketId) {
+        this.show(verdictNotATicket());
+        return;
+      }
+      request$ = this.tickets.scan(ticketId, entry.token);
     }
 
     this.checking.set(true);
-    this.tickets
-      .scan(ticketId, token)
+    request$
       .pipe(timeout(SCAN_TIMEOUT_MS))
       .subscribe({
         next: (res: TicketScanResponse) => {
@@ -1006,7 +1032,7 @@ export class GatePageComponent {
   protected next(): void {
     if (!this.pressReady()) return; // a stray tap right as the verdict appears
     this.verdict.set(null);
-    this.lastToken = null;
+    this.lastEntry = null;
     this.tokenInput.set('');
     this.manualError.set(null);
   }
@@ -1014,9 +1040,9 @@ export class GatePageComponent {
   /** "Újra": the check never happened, so run it again for the same code. */
   protected retry(): void {
     if (!this.pressReady()) return;
-    const token = this.lastToken;
+    const entry = this.lastEntry;
     this.verdict.set(null);
-    if (token) this.submit(token);
+    if (entry) this.submit(entry);
   }
 
   private bumpAdmitted(): void {

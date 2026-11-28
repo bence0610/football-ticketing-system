@@ -75,7 +75,7 @@ export function shortTicketCode(ticketId: string | undefined | null): string | u
           @if (code(); as c) {
             <p class="code" data-testid="qr-code">{{ c }}</p>
             <p class="code-note">
-              Ha a kamera nem olvassa be a QR-kódot, ez a jegy azonosítója.
+              Ha a kamera nem olvassa be, mondd be ezt a kódot a jegykezelőnek.
             </p>
           }
         }

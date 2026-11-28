@@ -60,6 +60,9 @@ const INVALID_REASONS: Readonly<Record<string, string>> = {
   ticket_status_cancelled: 'A jegyet visszamondták.',
   ticket_status_refunded: 'A jegy árát visszatérítették.',
   ticket_status_pending_payment: 'A jegy még nincs kifizetve.',
+  code_not_found:
+    'Ehhez a mérkőzéshez nincs ilyen kódú jegy. Ellenőrizd a kódot, vagy olvasd be a QR-kódot.',
+  code_ambiguous: 'Ez a kód több jegyhez is tartozik, ezért nem váltható be. Olvasd be a jegy QR-kódját.',
 };
 const INVALID_DEFAULT = 'Ez a kód nem érvényes jegy. Olvasd be újra, vagy kérj másik jegyet.';
 
@@ -220,6 +223,16 @@ export function verdictFromFailure(status: number | null): Verdict {
   }
   if (status === 400 || status === 422) {
     return verdictNotATicket();
+  }
+  if (status === 429) {
+    return {
+      kind: 'server',
+      tone: 'down',
+      glyph: 'hourglass_top',
+      title: 'TÚL SOK PRÓBÁLKOZÁS',
+      instruction: 'Várj egy percet a kézi bevitellel, vagy olvasd be a jegy QR-kódját. A jegyet még nem ellenőrizte senki.',
+      retryable: true,
+    };
   }
   return {
     kind: 'server',

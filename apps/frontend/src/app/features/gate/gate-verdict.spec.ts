@@ -169,6 +169,8 @@ describe('gate verdicts', () => {
     });
     it('no permission: refuses, no retry', () => {
       expect(verdictFromFailure(403).kind).toBe('denied');
+      expect(verdictFromFailure(429).title).toBe('TÚL SOK PRÓBÁLKOZÁS');
+      expect(verdictFromFailure(429).retryable).toBeTrue();
       expect(verdictFromFailure(401).retryable).toBeFalse();
     });
     it('is a different tone from every ticket verdict', () => {

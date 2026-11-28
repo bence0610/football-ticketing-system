@@ -1,11 +1,28 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, MinLength } from 'class-validator';
+import { IsString, IsUUID, Matches, MinLength } from 'class-validator';
 
 export class ScanTicketDto {
   @ApiProperty({ example: 'eyJhbGciOi...' })
   @IsString()
   @MinLength(20)
   token!: string;
+}
+
+/** The short code printed under a ticket's QR: 8 hex digits, as `68E4-04A1` (dash/space optional, any case). */
+export const SHORT_CODE_PATTERN = /^[0-9a-f]{4}[\s-]?[0-9a-f]{4}$/i;
+
+export class ScanByCodeDto {
+  @ApiProperty({
+    example: '68E4-04A1',
+    description: 'A jegy QR-kódja alatti rövid kód (a jegyazonosító utolsó 8 hexa jegye).',
+  })
+  @IsString()
+  @Matches(SHORT_CODE_PATTERN, { message: 'code must be 8 hexadecimal digits, e.g. 68E4-04A1' })
+  code!: string;
+
+  @ApiProperty({ description: 'A kapu aktuális mérkőzése: csak ennek a jegyei között keres.' })
+  @IsUUID()
+  matchId!: string;
 }
 
 export class ScanMatchInfoDto {

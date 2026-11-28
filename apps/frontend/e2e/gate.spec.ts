@@ -123,7 +123,7 @@ async function dismiss(page: Page): Promise<void> {
 }
 
 async function checkByHand(page: Page): Promise<void> {
-  await page.getByLabel('QR token').fill(TOKEN);
+  await page.getByLabel('Jegy kódja').fill(TOKEN);
   await page.getByRole('button', { name: 'Ellenőrzés' }).click();
 }
 
@@ -243,7 +243,7 @@ test.describe('Gate screen', () => {
     expect(back.x + back.width).toBeLessThanOrEqual(check.x);
 
     // Whatever is at the centre of the button is the button itself.
-    await page.getByLabel('QR token').fill(TOKEN);
+    await page.getByLabel('Jegy kódja').fill(TOKEN);
     const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent?.trim(), {
       x: check.x + check.width / 2,
       y: check.y + check.height / 2,

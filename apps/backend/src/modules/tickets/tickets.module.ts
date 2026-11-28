@@ -1,6 +1,7 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Match, Ticket } from '../../database/entities';
+import { SlidingWindowLimiter } from '../../common/rate-limit/sliding-window.limiter';
 import { AuthModule } from '../auth/auth.module';
 import { LoyaltyModule } from '../loyalty/loyalty.module';
 import { WaitlistModule } from '../waitlist/waitlist.module';
@@ -17,7 +18,7 @@ import { ExpireTicketsJob } from './jobs/expire-tickets.job';
     forwardRef(() => WaitlistModule),
   ],
   controllers: [TicketsController],
-  providers: [TicketsService, TicketRendererService, ExpireTicketsJob],
+  providers: [SlidingWindowLimiter, TicketsService, TicketRendererService, ExpireTicketsJob],
   exports: [TicketsService, TicketRendererService],
 })
 export class TicketsModule {}

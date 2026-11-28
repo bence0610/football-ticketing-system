@@ -1,12 +1,24 @@
-import { Body, Controller, Get, Param, Patch, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiTags, ApiTooManyRequestsResponse } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { UserRole } from '../../database/entities';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { RateLimit, RateLimitGuard } from '../../common/rate-limit/rate-limit.guard';
 import { TicketsService } from './tickets.service';
-import { ScanTicketDto, TicketScanResponseDto } from './dto/scan-ticket.dto';
+import { ScanByCodeDto, ScanTicketDto, TicketScanResponseDto } from './dto/scan-ticket.dto';
 import { TicketResponseDto, TicketQrResponseDto } from './dto/ticket-response.dto';
 import { Sector, Ticket } from '../../database/entities';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
@@ -94,6 +106,22 @@ export class TicketsController {
     const userId = extractUserId(req);
     const { dataUrl, token } = await this.ticketsService.getQrForOwner(id, userId);
     return { ticketId: id, dataUrl, token };
+  }
+
+  /** Manual entry: same checks and verdicts as the QR scan, found by the short code under the QR. */
+  @Post('scan-by-code')
+  @UseGuards(JwtAuthGuard, RolesGuard, RateLimitGuard)
+  @RateLimit({ scope: 'tickets:scan-by-code', limit: 30, windowSeconds: 60, by: 'user' })
+  @Roles(UserRole.GATE, UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @ApiBearerAuth()
+  @ApiTooManyRequestsResponse({ description: 'rate_limited' })
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: TicketScanResponseDto })
+  async scanByCode(
+    @Body() body: ScanByCodeDto,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<TicketScanResponseDto> {
+    return this.ticketsService.scanTicketByShortCode(body.matchId, body.code, req.user?.id);
   }
 
   @Patch(':id/scan')

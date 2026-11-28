@@ -103,6 +103,40 @@ export class TicketsService {
   }
 
   /**
+   * Manual entry: the steward types the short code under the ticket's QR (the last 8 hex digits of
+   * the ticket id) and the ticket is looked up among the tickets of the gate's current match only.
+   * Exactly one hit runs the very same checks as a QR scan (`scanTicket`); no hit is `invalid`
+   * (`code_not_found`); more than one is refused (`code_ambiguous`) - a guess could admit the wrong
+   * person, and the steward is told to scan the QR instead.
+   */
+  async scanTicketByShortCode(
+    matchId: string,
+    code: string,
+    scannedByUserId?: string,
+  ): Promise<TicketScanResponseDto> {
+    const tail = code.replace(/[^0-9a-f]/gi, '').toLowerCase();
+    if (tail.length !== 8) {
+      throw new BadRequestException('A rövid kód 8 hexadecimális számjegyből áll.');
+    }
+    // Every status is looked at, so a used / cancelled / expired ticket gets its own verdict.
+    // The last 8 characters of a uuid are inside its last group, so no dash can fall in them.
+    const hits = await this.ticketRepository
+      .createQueryBuilder('t')
+      .select('t.id', 'id')
+      .where('t.matchId = :matchId', { matchId })
+      .andWhere('LOWER(RIGHT(t.id, 8)) = :tail', { tail })
+      .limit(2)
+      .getRawMany<{ id: string }>();
+    if (hits.length === 0) {
+      return { success: false, result: 'invalid', message: 'code_not_found' };
+    }
+    if (hits.length > 1) {
+      return { success: false, result: 'invalid', message: 'code_ambiguous' };
+    }
+    return this.scanTicket(hits[0].id, { scannedByUserId });
+  }
+
+  /**
    * Marks a paid ticket as USED. Idempotent for repeat scans of the same
    * ticket (returns `already_used` instead of throwing).
    *

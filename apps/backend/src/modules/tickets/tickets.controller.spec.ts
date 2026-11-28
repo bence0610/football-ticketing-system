@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import type { ExecutionContext } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RateLimitGuard } from '../../common/rate-limit/rate-limit.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { UserRole } from '../../database/entities';
 import { TicketsController } from './tickets.controller';
@@ -45,6 +46,7 @@ const FAN_USER = { id: 'fan-user-id', email: 'fan@kte.hu', role: UserRole.FAN };
 
 const mockTicketsService: Partial<TicketsService> = {
   scanTicket: jest.fn(),
+  scanTicketByShortCode: jest.fn(),
   count: jest.fn().mockResolvedValue(0),
   findForUser: jest.fn().mockResolvedValue([]),
   getQrForOwner: jest.fn(),
@@ -77,6 +79,8 @@ describe('TicketsController – scan endpoint', () => {
           return true;
         },
       })
+      .overrideGuard(RateLimitGuard)
+      .useValue({ canActivate: () => true })
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -246,6 +250,58 @@ describe('TicketsController – scan endpoint', () => {
       (mockTicketsService.count as jest.Mock).mockResolvedValue(42);
       const res = await request(app.getHttpServer()).get('/tickets/count').expect(200);
       expect(res.body).toEqual({ total: 42 });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // POST /tickets/scan-by-code — manual entry by the short code under the QR
+  // -------------------------------------------------------------------------
+
+  describe('POST /tickets/scan-by-code', () => {
+    const MATCH_ID = '5b0e7a56-9a4e-4c43-8d62-0d2ff7b8f1aa';
+    const body = { matchId: MATCH_ID, code: '68E4-04A1' };
+
+    it.each([
+      ['fan', FAN_USER],
+      ['anonymous caller', null],
+    ])('rejects a %s with 403 without touching the service', async (_label, user) => {
+      currentUser = user;
+      await request(app.getHttpServer()).post('/tickets/scan-by-code').send(body).expect(403);
+      expect(mockTicketsService.scanTicketByShortCode).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['gate', GATE_USER],
+      ['admin', { id: 'a', email: 'a@kte.hu', role: UserRole.ADMIN }],
+      ['super admin', { id: 's', email: 's@kte.hu', role: UserRole.SUPER_ADMIN }],
+    ])('lets a %s redeem and passes the steward on as the scanner', async (_label, user) => {
+      currentUser = user;
+      (mockTicketsService.scanTicketByShortCode as jest.Mock).mockResolvedValue({
+        success: true,
+        result: 'ok',
+      });
+      const res = await request(app.getHttpServer())
+        .post('/tickets/scan-by-code')
+        .send(body)
+        .expect(200);
+      expect(res.body).toMatchObject({ success: true, result: 'ok' });
+      expect(mockTicketsService.scanTicketByShortCode).toHaveBeenCalledWith(
+        MATCH_ID,
+        '68E4-04A1',
+        user.id,
+      );
+    });
+
+    it('refuses a malformed body with 400', async () => {
+      currentUser = GATE_USER;
+      for (const bad of [
+        { matchId: MATCH_ID, code: '68E4' },
+        { matchId: 'nope', code: '68E4-04A1' },
+        { code: '68E4-04A1' },
+      ]) {
+        await request(app.getHttpServer()).post('/tickets/scan-by-code').send(bad).expect(400);
+      }
+      expect(mockTicketsService.scanTicketByShortCode).not.toHaveBeenCalled();
     });
   });
 });

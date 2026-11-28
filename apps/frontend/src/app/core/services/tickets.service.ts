@@ -27,4 +27,16 @@ export class TicketsService {
       { context: new HttpContext().set(SKIP_ERROR_SNACKBAR, true) },
     );
   }
+
+  /**
+   * Manual entry: the short code under the ticket's QR, looked up among the tickets of `matchId`.
+   * The answer is the same as for a QR scan.
+   */
+  scanByCode(matchId: string, code: string): Observable<TicketScanResponse> {
+    return this.http.post<TicketScanResponse>(
+      '/tickets/scan-by-code',
+      { matchId, code },
+      { context: new HttpContext().set(SKIP_ERROR_SNACKBAR, true) },
+    );
+  }
 }

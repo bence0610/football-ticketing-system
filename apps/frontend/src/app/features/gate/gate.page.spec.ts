@@ -64,6 +64,7 @@ describe('GatePageComponent', () => {
   let stopped: boolean;
   let cameraFailure: CameraFailure | null;
   let scan: jasmine.Spy<(id: string, token: string) => Observable<TicketScanResponse>>;
+  let scanByCode: jasmine.Spy<(matchId: string, code: string) => Observable<TicketScanResponse>>;
   let feedback: FakeFeedback;
   let cameraStarts: number;
   let logout: jasmine.Spy;
@@ -79,7 +80,7 @@ describe('GatePageComponent', () => {
       providers: [
         provideNoopAnimations(),
         { provide: AuthService, useValue: { logout } },
-        { provide: TicketsService, useValue: { scan } },
+        { provide: TicketsService, useValue: { scan, scanByCode } },
         { provide: MatchesService, useValue: { list: () => of(matches) } },
         { provide: GateFeedback, useValue: feedback },
         {
@@ -112,6 +113,7 @@ describe('GatePageComponent', () => {
     logout = jasmine.createSpy('logout').and.returnValue(of(undefined));
     feedback = new FakeFeedback();
     scan = jasmine.createSpy('scan').and.returnValue(of(ADMITTED));
+    scanByCode = jasmine.createSpy('scanByCode').and.returnValue(of(ADMITTED));
     sessionStorage.removeItem('kte.gate.admitted');
   });
 
@@ -166,7 +168,7 @@ describe('GatePageComponent', () => {
         expect(q('[data-testid="camera-notice"]')).not.toBeNull();
         button('Kézi bevitel')!.click();
         fixture.detectChanges();
-        expect(q('textarea[aria-label="QR token"]')).not.toBeNull();
+        expect(q('textarea[aria-label="Jegy kódja"]')).not.toBeNull();
         expect(button('Ellenőrzés')).toBeDefined();
       });
     }
@@ -452,12 +454,12 @@ describe('GatePageComponent', () => {
       fixture.detectChanges();
     }
 
-    it('takes the full token and offers Vissza and Ellenőrzés — no keypad pretending to redeem short codes', async () => {
+    it('asks for the short code under the ticket and offers Vissza and Ellenőrzés', async () => {
       await openManual();
       expect(button('Vissza')).toBeDefined();
       expect(button('Ellenőrzés')).toBeDefined();
       expect(button('Ellenőrzés')!.disabled).toBeTrue();
-      expect(el().textContent).toContain('A rövid azonosító nem váltható be');
+      expect(el().textContent).toContain('Írd be a jegy alatti rövid kódot');
       expect(q('.keypad, [data-key]')).toBeNull();
     });
 
@@ -469,13 +471,86 @@ describe('GatePageComponent', () => {
       expect(cameraStarts).toBe(2);
     });
 
-    it('points at the mistake for text that is not a token, without sending it', async () => {
+    it('points at the mistake for text that is neither a short code nor a token, without sending it', async () => {
       await openManual();
-      type('1234-5678');
+      type('1234-56');
       button('Ellenőrzés')!.click();
       fixture.detectChanges();
       expect(q('[data-testid="manual-error"]')).not.toBeNull();
       expect(scan).not.toHaveBeenCalled();
+      expect(scanByCode).not.toHaveBeenCalled();
+    });
+
+    describe('short code', () => {
+      async function openManualWithMatch(): Promise<void> {
+        create([{ ...MATCH, status: 'on_sale' } as unknown as MatchResource]);
+        await settle();
+        button('Kézi bevitel')!.click();
+        fixture.detectChanges();
+      }
+
+      it('is redeemed against the gate’s current match, normalised to XXXX-XXXX upper case', async () => {
+        await openManualWithMatch();
+        type('  68e404a1 ');
+        button('Ellenőrzés')!.click();
+        fixture.detectChanges();
+        expect(scanByCode).toHaveBeenCalledOnceWith('m1', '68E4-04A1');
+        expect(scan).not.toHaveBeenCalled();
+        expect(q('[data-testid="verdict-admitted"]')).not.toBeNull();
+      });
+
+      it('shows the already-used verdict like a scan does', async () => {
+        scanByCode.and.returnValue(of({ success: false, result: 'already_used', seat: SEAT, match: MATCH }));
+        await openManualWithMatch();
+        type('68E4-04A1');
+        button('Ellenőrzés')!.click();
+        fixture.detectChanges();
+        expect(q('[data-testid="verdict-used"]')).not.toBeNull();
+      });
+
+      it('says when no ticket has the code', async () => {
+        scanByCode.and.returnValue(of({ success: false, result: 'invalid', message: 'code_not_found' }));
+        await openManualWithMatch();
+        type('68E4-04A1');
+        button('Ellenőrzés')!.click();
+        fixture.detectChanges();
+        expect(q('[data-testid="verdict-instruction"]')?.textContent).toContain('nincs ilyen kódú jegy');
+      });
+
+      it('says so when several tickets have the code', async () => {
+        scanByCode.and.returnValue(of({ success: false, result: 'invalid', message: 'code_ambiguous' }));
+        await openManualWithMatch();
+        type('68E4-04A1');
+        button('Ellenőrzés')!.click();
+        fixture.detectChanges();
+        expect(q('[data-testid="verdict-instruction"]')?.textContent).toContain('több jegyhez is tartozik');
+      });
+
+      it('cannot be redeemed without a current match, and says why', async () => {
+        await openManual();
+        type('68E4-04A1');
+        button('Ellenőrzés')!.click();
+        fixture.detectChanges();
+        expect(q('[data-testid="manual-error"]')?.textContent).toContain('QR-kódot');
+        expect(scanByCode).not.toHaveBeenCalled();
+      });
+
+      it('"Újra" after a network failure runs the same code check again', async () => {
+        scanByCode.and.returnValues(
+          throwError(() => new HttpErrorResponse({ status: 0 })),
+          of(ADMITTED),
+        );
+        await openManualWithMatch();
+        type('68E4-04A1');
+        button('Ellenőrzés')!.click();
+        fixture.detectChanges();
+        expect(q('[data-testid="verdict-offline"]')).not.toBeNull();
+        await new Promise((r) => setTimeout(r, 500));
+        button('Újra')!.click();
+        fixture.detectChanges();
+        expect(scanByCode).toHaveBeenCalledTimes(2);
+        expect(scanByCode.calls.argsFor(1)).toEqual(['m1', '68E4-04A1']);
+      });
     });
 
     it('checks a pasted token', async () => {
