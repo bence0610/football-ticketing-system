@@ -1,0 +1,34 @@
+# Caddy: static SPA + reverse proxy to the backend + Mailpit UI behind basic auth.
+# {$DOMAIN} comes from the environment (docker-compose.prod.yml), e.g. 129-151-1-2.sslip.io.
+# Caddy gets a Let's Encrypt certificate for it on its own (ports 80 and 443 must be reachable).
+# With DOMAIN=localhost Caddy uses its own internal CA instead (local testing).
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# --- API + health -> backend (Caddy sets X-Forwarded-For; the backend runs with TRUST_PROXY=1) ---
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+	handle /health {
+		reverse_proxy backend:3000
+	}
+
+	# --- Mailpit web UI (the mail sink). Basic auth; the hash comes from the environment. ---
+	handle /mail/* {
+		basic_auth {
+			{$MAILPIT_USER} {$MAILPIT_PASS_HASH}
+		}
+		reverse_proxy mailpit:8025
+	}
+	redir /mail /mail/ 308
+
+	# --- Angular SPA: any other path falls back to index.html (deep links like /profile) ---
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		# Always revalidate (ETag): a new deploy is picked up at once, unchanged files answer 304.
+		header Cache-Control "no-cache"
+		file_server
+	}
+}

@@ -17,6 +17,9 @@ out/
 .env.*.local
 .env.development
 .env.production
+.env.prod
+**/.env.prod
+!deploy/.env.prod.example
 .env.test
 !.env.example
 
@@ -78,3 +81,7 @@ layout-probe/screenshots/
 
 
 .claude/worktrees/
+
+# Deploy secrets (real values live only on the server)
+deploy/*.secret
+deploy/secrets/

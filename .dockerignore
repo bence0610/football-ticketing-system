@@ -1,0 +1,34 @@
+# A Docker build context is the repo root (see apps/*/Dockerfile).
+# Keep it small and keep every secret out of the images.
+.git
+.github
+.claude
+.vscode
+.idea
+
+# Dependencies and build output are rebuilt inside the image (bcrypt must be built for the target arch)
+**/node_modules
+**/dist
+**/.angular
+**/out-tsc
+**/coverage
+
+# Secrets and local config
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+deploy/.env.prod
+*.pem
+*.key
+
+# Not needed in an image
+apps/backend/test
+apps/frontend/e2e
+apps/frontend/test-results
+layout-probe
+docs
+scripts
+*.pdf
+**/*.log

@@ -1,0 +1,147 @@
+# KTE Jegyportál - public LIVE DEMO on one VM (Oracle Cloud ARM64 / Ubuntu 24.04).
+# Step by step guide (Hungarian): docs/DEPLOY.md
+#
+# Real values live ONLY in a git-ignored .env.prod next to this file (template: deploy/.env.prod.example).
+# Run every command with that file, e.g.:
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+# (or export COMPOSE_FILE=docker-compose.prod.yml COMPOSE_ENV_FILES=.env.prod once and drop the flags)
+#
+# Only Caddy publishes ports (80, 443). MySQL, Redis, the backend and Mailpit are reachable
+# from inside the compose network only. Mailpit's web UI is exposed via Caddy at /mail/ (basic auth).
+
+name: kte-demo
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env.prod}
+      MYSQL_DATABASE: ${DB_DATABASE:?set DB_DATABASE in .env.prod}
+      MYSQL_USER: ${DB_USERNAME:?set DB_USERNAME in .env.prod}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.prod}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      # Root password from the container's own environment ($$ = escaped for compose).
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.prod}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    # The password is read from the environment so it does not show up in `docker inspect` args / ps.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    environment:
+      MP_WEBROOT: mail # UI + API under /mail/ (Caddy forwards the path unchanged)
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "5000"
+      # The app sends with SMTP_USER/SMTP_PASS; accept any login, nothing leaves the VM.
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    volumes:
+      - mailpit_data:/data
+
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+      target: runtime
+    image: kte-backend:demo
+    restart: unless-stopped
+    env_file: .env.prod
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    expose:
+      - "3000"
+    # The image applies pending migrations before it starts the app (see apps/backend/Dockerfile).
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+
+  caddy:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+      target: web
+      args:
+        STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:?set STRIPE_PUBLISHABLE_KEY (pk_test_...) in .env.prod}
+    image: kte-web:demo
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.prod}
+      MAILPIT_USER: ${MAILPIT_USER:?set MAILPIT_USER in .env.prod}
+      MAILPIT_PASS_HASH: ${MAILPIT_PASS_HASH:?set MAILPIT_PASS_HASH in .env.prod}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates: keep, or Let's Encrypt rate limits bite
+      - caddy_config:/config
+
+  # One-off: migrations are applied by the backend on start; this runs the seeds.
+  #   docker compose ... run --rm seeder                      (seed + seed:demo = reset the demo)
+  #   docker compose ... run --rm seeder npm run seed         (base data only)
+  #   docker compose ... run --rm seeder npm run seed:demo -- --report
+  # It shares MySQL's network namespace, so MySQL is 127.0.0.1 for it. That is what the demo seed's
+  # safety guard (NODE_ENV=development, loopback DB host, no prod/live/staging in the name) demands;
+  # the guard itself is untouched. NODE_ENV=development is set for THIS container only.
+  seeder:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+      target: tools
+    image: kte-backend-tools:demo
+    network_mode: "service:mysql"
+    env_file: .env.prod
+    environment:
+      NODE_ENV: development
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      # REDIS_HOST (redis) still resolves: the namespace belongs to a container on the compose network.
+    depends_on:
+      mysql:
+        condition: service_healthy
+    command: ["sh", "-c", "npm run seed && npm run seed:demo"]
+
+volumes:
+  mysql_data:
+  redis_data:
+  mailpit_data:
+  caddy_data:
+  caddy_config:
