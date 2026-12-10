@@ -565,8 +565,8 @@ describe('GatePageComponent', () => {
 
   describe('currentMatch', () => {
     const now = Date.parse('2026-11-09T12:00:00Z');
-    const m = (id: string, kickoffAt: string, status = 'on_sale'): MatchResource =>
-      ({ id, kickoffAt, status }) as unknown as MatchResource;
+    const m = (id: string, kickoffAt: string, status = 'on_sale', isHome = true): MatchResource =>
+      ({ id, kickoffAt, status, isHome }) as unknown as MatchResource;
 
     it('picks the earliest match that has not finished', () => {
       const picked = currentMatch(
@@ -577,6 +577,16 @@ describe('GatePageComponent', () => {
     });
     it('keeps a match that kicked off a little while ago', () => {
       expect(currentMatch([m('on', '2026-11-09T10:00:00Z')], now)?.id).toBe('on');
+    });
+    it('skips an earlier away match and picks the next home match', () => {
+      const picked = currentMatch(
+        [m('away', '2026-11-09T18:00:00Z', 'on_sale', false), m('home', '2026-11-15T18:00:00Z')],
+        now,
+      );
+      expect(picked?.id).toBe('home');
+    });
+    it('returns null when only away matches are in the window', () => {
+      expect(currentMatch([m('a1', '2026-11-10T18:00:00Z', 'on_sale', false)], now)).toBeNull();
     });
     it('skips cancelled and finished matches, and returns null for none', () => {
       expect(currentMatch([m('x', '2026-11-10T18:00:00Z', 'cancelled')], now)).toBeNull();

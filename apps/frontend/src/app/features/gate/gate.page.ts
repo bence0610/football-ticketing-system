@@ -18,6 +18,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { TicketScanResponse } from '../../core/models/ticket.models';
 import { MatchResource, MatchesService } from '../../core/services/matches.service';
 import { TicketsService } from '../../core/services/tickets.service';
+import { isAway } from '../../shared/utils/match-sale';
 import { ScreenWakeLock } from '../../shared/utils/screen-wake-lock';
 import { CameraError, CameraFailure, CameraSession, GateCamera, RepeatGuard } from './gate-camera.service';
 import { GateFeedback } from './gate-feedback.service';
@@ -1090,13 +1091,15 @@ function readAdmitted(): number {
 
 /**
  * The match the gate is most likely working: the earliest one that has not
- * finished (kickoff up to four hours ago counts as still on).
+ * finished (kickoff up to four hours ago counts as still on). Away matches are
+ * skipped: the club's gates only ever work home matches.
  */
 export function currentMatch(all: readonly MatchResource[], now: number): MatchResource | null {
   return (
     all
       .filter(
         (m) =>
+          !isAway(m) &&
           !IGNORED_MATCH_STATUSES.includes(m.status) &&
           new Date(m.kickoffAt).getTime() >= now - MATCH_WINDOW_AFTER_MS,
       )

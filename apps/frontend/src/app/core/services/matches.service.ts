@@ -31,6 +31,8 @@ export interface MatchResource {
   bannerImageUrl?: string;
   description?: string;
   isSeasonPassEligible: boolean;
+  /** False for an away match; the API always sends it. */
+  isHome?: boolean;
 }
 
 /** The most the server returns for one GET /matches. */
