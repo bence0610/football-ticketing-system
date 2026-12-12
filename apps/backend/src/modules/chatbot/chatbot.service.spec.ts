@@ -194,6 +194,23 @@ describe('ChatbotService', () => {
       },
     );
 
+    it('logs a warning when the reply was cut off by max_tokens, and still returns it', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      create.mockResolvedValue({ ...okResponse('Fél mon'), stop_reason: 'max_tokens' });
+      const out = await service.sendMessage({ message: 'Szia', owner: ALICE });
+      expect(out.reply).toBe('Fél mon');
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('max_tokens'));
+      warnSpy.mockRestore();
+    });
+
+    it('does not warn for a normally finished reply', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      create.mockResolvedValue({ ...okResponse(), stop_reason: 'end_turn' });
+      await service.sendMessage({ message: 'Szia', owner: ALICE });
+      expect(warnSpy).not.toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
     it('persists nothing when the upstream call failed', async () => {
       create.mockRejectedValue(new Error('boom'));
       await service.sendMessage({ message: 'Szia', owner: ALICE }).catch(() => undefined);

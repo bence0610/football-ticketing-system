@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { ChatbotMessage } from '../../shared/models/chatbot.model';
+import { stripMarkdown } from './strip-markdown';
 
 @Component({
   selector: 'kte-chatbot-message',
@@ -10,7 +11,7 @@ import { ChatbotMessage } from '../../shared/models/chatbot.model';
   template: `
     <div class="kte-chatbot-msg" [class.kte-chatbot-msg--user]="message.role === 'user'">
       <div class="kte-chatbot-msg__bubble">
-        {{ message.content }}
+        {{ displayText }}
       </div>
     </div>
   `,
@@ -44,4 +45,10 @@ import { ChatbotMessage } from '../../shared/models/chatbot.model';
 })
 export class ChatbotMessageComponent {
   @Input({ required: true }) message!: ChatbotMessage;
+
+  get displayText(): string {
+    return this.message.role === 'assistant'
+      ? stripMarkdown(this.message.content)
+      : this.message.content;
+  }
 }

@@ -22,6 +22,7 @@ import { ChatbotHistoryService, ChatbotMessage } from './chatbot-history.service
 
 const SYSTEM_PROMPT_HEADER = `Te a "KTE AI Asszisztens" vagy, a Kecskeméti TE (KTE) hivatalos jegyportáljának chatbotja.
 Magyar nyelven, segítőkészen és tömören válaszolj a szurkolóknak.
+Csak egyszerű szöveggel válaszolj, Markdown nélkül (ne használj **, # jelölést vagy táblázatot); a felsorolást egyszerű sorokkal add meg, amelyek "– " jellel kezdődnek.
 
 Felelősséged:
 - Meccs információk (időpont, hely, ellenfél, jegyárak)
@@ -128,6 +129,11 @@ export class ChatbotService {
         messages,
       });
       assistantText = this.extractText(response);
+      if (response.stop_reason === 'max_tokens') {
+        this.logger.warn(
+          `Chatbot reply truncated (stop_reason=max_tokens, max_tokens=${this.anthropicConfig.maxTokens}) conv=${conversationId}; consider raising ANTHROPIC_MAX_TOKENS`,
+        );
+      }
       this.logger.log(
         `Chatbot reply conv=${conversationId} user=${params.userLabel ?? 'anon'} in=${response.usage.input_tokens} out=${response.usage.output_tokens} cache_read=${response.usage.cache_read_input_tokens ?? 0} cache_create=${response.usage.cache_creation_input_tokens ?? 0}`,
       );
