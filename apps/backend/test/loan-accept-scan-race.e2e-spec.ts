@@ -27,7 +27,21 @@ import {
  * The invariant, whatever the interleaving: an entry that has been ADMITTED is never also handed
  * to the borrower. Either the scan wins (the loan ends OWNER_ENTERED and no LOAN ticket exists) or
  * the acceptance wins (the holder's ticket is gone and the scan is refused).
+ *
+ * Regression note: this spec used to fail intermittently in CI with `connect ECONNRESET` followed by
+ * the 240 s timeout. The app/DB logic was not at fault (no lock waits, accept answered in ~30 ms):
+ * the test app was not listening, so supertest opened and closed the server per request, and the
+ * request that finished first closed it under the other one. `createTestApp` now listens once.
  */
+/** Fails an iteration with a clear message instead of waiting for the whole-test timeout. */
+function within<T>(promise: Promise<T>, what: string, ms = 20_000): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} got no response within ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 describe('Loan acceptance racing the holder’s scan (E2E)', () => {
   let ctx: TestContext;
   let server: Server;
@@ -106,7 +120,10 @@ describe('Loan acceptance racing the holder’s scan (E2E)', () => {
             .then(resolve);
         }, delay),
       );
-      const [acceptRes, scanRes] = await Promise.all([accept, scan]);
+      const [acceptRes, scanRes] = await Promise.all([
+        within(accept, `iteration #${i}: the accept request`),
+        within(scan, `iteration #${i}: the scan request`),
+      ]);
 
       const tickets = await ctx.dataSource
         .getRepository(Ticket)

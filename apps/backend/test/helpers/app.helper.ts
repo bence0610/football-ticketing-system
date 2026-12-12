@@ -98,6 +98,12 @@ export async function createTestApp(): Promise<TestContext> {
   app.useGlobalFilters(new GlobalHttpExceptionFilter());
 
   await app.init();
+  // Listen ONCE for the whole suite. If the server is not listening, supertest starts it for each
+  // request (`listen(0)`) and closes it when that request ends; two requests in flight at the same
+  // time (the race specs) then close the server under each other, and the slower one gets
+  // ECONNRESET or hangs until the test timeout (seen in CI on loan-accept-scan-race). A server that
+  // is already listening is used as is and never closed by supertest; `app.close()` closes it.
+  await app.listen(0, '127.0.0.1');
 
   const dataSource = app.get(DataSource);
   const redis = app.get<Redis>(REDIS_CLIENT);
